@@ -309,30 +309,34 @@ private struct CurrentSetCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(set.exercise?.name ?? "")
-                    .font(Typography.itemName)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                SetProgressPips(sets: set.exercise?.sortedSets ?? [], focusedSetID: set.id)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(WeightFormatter.string(set.targetWeight))
-                    .font(Typography.heroMetric(metricSize))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text("× \(set.targetReps)")
-                    .font(Typography.heroMetric(metricSize * 0.5))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
+            HStack {
                 Text("\(set.order + 1)세트")
-                    .font(Typography.value)
-                    .foregroundStyle(ColorRole.accent)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(ColorRole.accent, in: .capsule)
+                Spacer()
+                if let sets = set.exercise?.sortedSets, sets.count <= 10 {
+                    SetProgressPips(sets: sets, focusedSetID: set.id)
+                }
             }
+            Text(set.exercise?.name ?? "")
+                .font(.title2.bold())
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    weight
+                    repetitions
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    weight
+                        .minimumScaleFactor(0.5)
+                    repetitions
+                }
+            }
+            .monospacedDigit()
+            .contentTransition(.numericText())
 
             if let lastRecord {
                 LastRecordComparison(record: lastRecord, targetWeight: set.targetWeight)
@@ -341,6 +345,18 @@ private struct CurrentSetCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ColorRole.cardSurface, in: .rect(cornerRadius: 26, style: .continuous))
+    }
+
+    private var weight: some View {
+        Text(WeightFormatter.string(set.targetWeight))
+            .font(Typography.heroMetric(metricSize))
+            .lineLimit(1)
+    }
+
+    private var repetitions: some View {
+        Text("× \(set.targetReps)회")
+            .font(Typography.heroMetric(metricSize * 0.58))
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -386,6 +402,25 @@ private struct LastRecordComparison: View {
     let record: LastRecord
     let targetWeight: Double
 
+    private var summary: AttributedString {
+        var text = AttributedString(WeightFormatter.string(record.topWeight))
+        for entry in record.entries {
+            let mark: String
+            switch entry.result {
+            case .success: mark = " ✓"
+            case .failure: mark = " ✕(\(entry.performedReps))"
+            case .skipped: mark = " –"
+            case .pending: continue
+            }
+            var symbol = AttributedString(mark)
+            symbol.foregroundColor = entry.result.tintColor
+            symbol.font = .subheadline.bold()
+            text.append(symbol)
+        }
+        text.append(AttributedString(" · \(record.performedAt.formatted(.dateTime.month().day()))"))
+        return text
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
@@ -393,8 +428,9 @@ private struct LastRecordComparison: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("지난 기록")
                         .font(Typography.secondary)
-                        .foregroundStyle(.tertiary)
-                    Text(record.summary())
+                        .foregroundStyle(.secondary)
+                    Text(summary)
+                        .accessibilityLabel(record.summary(resultSymbol: .text))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -437,9 +473,8 @@ private struct SetListSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("세트")
-                .font(Typography.secondary)
-                .foregroundStyle(.tertiary)
+            Text("세트 기록")
+                .font(Typography.itemName)
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {
@@ -452,6 +487,7 @@ private struct SetListSection: View {
                         isFocused: set.id == focusedSetID,
                         onUndo: { onUndo(set) }
                     )
+                    .background(set.id == focusedSetID ? ColorRole.accent.opacity(0.16) : .clear)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if set.result == .pending {
@@ -462,7 +498,8 @@ private struct SetListSection: View {
                     }
                 }
             }
-            .background(ColorRole.cardSurface, in: .rect(cornerRadius: 18, style: .continuous))
+            .background(ColorRole.cardSurface)
+            .clipShape(.rect(cornerRadius: 18, style: .continuous))
         }
     }
 }
@@ -477,7 +514,7 @@ private struct SetRow: View {
             Text("\(set.order + 1)세트")
                 .font(isFocused ? Typography.itemName : .body)
             Text(WeightFormatter.target(weight: set.targetWeight, reps: set.targetReps))
-                .font(Typography.secondary)
+                .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
 
@@ -486,13 +523,14 @@ private struct SetRow: View {
             switch set.result {
             case .pending:
                 Text(isFocused ? "기록 대기" : "대기")
-                    .font(Typography.secondary)
-                    .foregroundStyle(isFocused ? AnyShapeStyle(ColorRole.accent) : AnyShapeStyle(.secondary))
+                    .font(.subheadline.weight(isFocused ? .semibold : .regular))
+                    .foregroundStyle(isFocused ? .primary : .secondary)
                     .accessibilityHint(isFocused ? "" : "탭하면 이 세트로 이동합니다")
             case .success, .failure, .skipped:
                 Button(action: onUndo) {
                     HStack(spacing: 6) {
-                        Text(set.result.markdownSymbol)
+                        Text(set.result.displayName)
+                            .font(.subheadline.bold())
                             .foregroundStyle(set.result.tintColor)
                         if set.result == .failure {
                             Text("\(set.performedReps)회").monospacedDigit()
@@ -519,9 +557,8 @@ private struct UpcomingSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("다음")
-                .font(Typography.secondary)
-                .foregroundStyle(.tertiary)
+            Text("다음 종목")
+                .font(Typography.itemName)
                 .padding(.horizontal, 4)
 
             VStack(spacing: 0) {

@@ -73,6 +73,15 @@ public extension PlannedExercise {
         reindexSets()
     }
 
+    /// 홈에서 세트별로 달라지는 목표를 범위로 요약한다(F-2).
+    var targetSummary: String? {
+        let planned = sortedSets
+        let reps = planned.map(\.targetReps)
+        guard let low = reps.min(), let high = reps.max() else { return nil }
+        let target = WeightFormatter.targetRange(weights: planned.map(\.targetWeight), reps: low)
+        return low == high ? target : "\(target)~\(high)"
+    }
+
     /// 세트 값이 전부 같으면 그 값을 돌려준다. 피라미드 세트면 `nil`.
     var uniformTarget: (weight: Double, reps: Int)? {
         let all = sortedSets

@@ -10,7 +10,6 @@ import WoofitCore
 struct RoutineListView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.watchSyncService) private var syncService
-    @Environment(SessionCoordinator.self) private var coordinator
     @Query(sort: \Routine.updatedAt, order: .reverse) private var routines: [Routine]
 
     @State private var pendingExport: MarkdownExport?
@@ -75,14 +74,16 @@ struct RoutineListView: View {
     @ViewBuilder
     private var content: some View {
         if routines.isEmpty {
-            ContentUnavailableView(
-                "루틴이 없습니다",
-                systemImage: "dumbbell",
-                description: Text("루틴을 만들거나, 노트에서 마크다운을 붙여넣어 가져오세요.")
-            )
+            ContentUnavailableView {
+                Label("첫 루틴을 만들어 보세요", systemImage: "dumbbell.fill")
+            } actions: {
+                Button("새 루틴 만들기") { newRoutineDraft = Routine() }
+                    .buttonStyle(.borderedProminent)
+                Button("마크다운 가져오기") { isImportPresented = true }
+            }
         } else if let hero = heroRoutine {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 20) {
                     TodayHero(routine: hero, menu: { menu(for: hero) })
                     OtherRoutinesRow(
                         routines: ordered.filter { $0.id != hero.id },
@@ -90,14 +91,18 @@ struct RoutineListView: View {
                         menu: { menu(for: $0) }
                     )
                 }
-                .padding(.vertical, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 16)
             }
-            .safeAreaInset(edge: .bottom) { startBar(for: hero) }
+            .safeAreaInset(edge: .bottom) { RoutineStartBar(routine: hero) }
         } else {
             // 오늘 배정된 루틴이 없는 날. 히어로를 비워두면 화면 절반이 빈 채로 남으므로
             // 전체 루틴을 같은 크기 카드로 편다(계획 16 트레이드오프).
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Text("내 루틴")
+                        .font(Typography.screenTitle)
+                        .padding(.leading, 4)
                     ForEach(ordered) { routine in
                         NavigationLink(value: routine) {
                             RoutineCard(routine: routine, today: today, isWide: true)
@@ -109,24 +114,6 @@ struct RoutineListView: View {
                 .padding(16)
             }
         }
-    }
-
-    /// 홈에서 바로 세션을 시작한다(P1 역할). 종목이 없는 루틴은 시작해도 즉시 완료되므로 막는다.
-    private func startBar(for routine: Routine) -> some View {
-        Button {
-            coordinator.start(from: routine, in: modelContext, syncService: syncService)
-        } label: {
-            Text("시작")
-                .font(Typography.itemName)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(routine.sortedExercises.isEmpty)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(.bar)
     }
 
     /// 카드에는 스와이프를 걸 수 없으므로 길게 눌러 여는 메뉴로 옮겼다(계획 16).
@@ -170,39 +157,16 @@ private struct TodayHero<Menu: View>: View {
 
     var body: some View {
         NavigationLink(value: routine) {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("오늘 · \(Date().formatted(.dateTime.month().day().weekday(.wide)))")
-                        .font(Typography.secondary.weight(.semibold))
-                        .foregroundStyle(ColorRole.accent)
-                    Text(routine.resolvedTitle)
-                        .font(Typography.screenTitle)
-                        .multilineTextAlignment(.leading)
-                    Text(RoutineSummary.text(for: routine))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 4)
-
+            VStack(alignment: .leading, spacing: 16) {
+                RoutineOverview(routine: routine, isToday: true)
                 if !routine.sortedExercises.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(Array(routine.sortedExercises.enumerated()), id: \.element.id) { index, exercise in
-                            if index > 0 {
-                                Divider().padding(.leading, 16)
-                            }
-                            HStack(spacing: 12) {
-                                Text(exercise.name)
-                                Spacer(minLength: 8)
-                                Text(RoutineSummary.text(for: exercise))
-                                    .font(.subheadline)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 14)
+                            if index > 0 { Divider().padding(.leading, 16) }
+                            ExerciseSummaryRow(exercise: exercise)
                         }
                     }
-                    .background(ColorRole.cardSurface, in: .rect(cornerRadius: 18, style: .continuous))
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,6 +175,35 @@ private struct TodayHero<Menu: View>: View {
         }
         .buttonStyle(.plain)
         .contextMenu { menu() }
+    }
+}
+
+private struct ExerciseSummaryRow: View {
+    let exercise: PlannedExercise
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(exercise.name).font(Typography.itemName)
+                Text("\(exercise.sortedSets.count)세트")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let target = exercise.targetSummary {
+                Text(target)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
     }
 }
 
@@ -225,8 +218,7 @@ private struct OtherRoutinesRow<Menu: View>: View {
         if !routines.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("다른 루틴")
-                    .font(Typography.secondary)
-                    .foregroundStyle(.secondary)
+                    .font(.title3.bold())
                     .padding(.horizontal, 20)
 
                 ScrollView(.horizontal) {
@@ -261,43 +253,29 @@ private struct RoutineCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(scheduleLabel, systemImage: "calendar")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             Text(routine.resolvedTitle)
-                .font(Typography.itemName)
-                .lineLimit(1)
-            Text(RoutineSummary.text(for: routine))
-                .font(Typography.secondary)
-                .monospacedDigit()
+                .font(.title3.bold())
+                .lineLimit(isWide ? nil : 2)
+            Text(routine.compositionLabel)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(scheduleLabel)
-                .font(Typography.secondary)
-                .foregroundStyle(routine.isScheduled(on: today) ? AnyShapeStyle(ColorRole.accent) : AnyShapeStyle(.tertiary))
         }
-        .frame(width: isWide ? nil : 168, alignment: .leading)
-        .frame(maxWidth: isWide ? .infinity : nil, alignment: .leading)
-        .padding(14)
-        .background(ColorRole.cardSurface, in: .rect(cornerRadius: 16, style: .continuous))
+        .multilineTextAlignment(.leading)
+        .frame(width: isWide ? nil : 186, alignment: .leading)
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
         .contentShape(Rectangle())
-    }
-}
-
-/// 루틴·종목 요약 문구를 한 곳에서 만든다. 홈의 세 자리(히어로·종목 행·카드)가
-/// 같은 표기를 써야 해서 뽑았다.
-private enum RoutineSummary {
-    static func text(for routine: Routine) -> String {
-        let category = routine.category.isEmpty ? nil : routine.category
-        let composition = "\(routine.sortedExercises.count)종목 · \(routine.totalSetCount)세트"
-        return [category, composition].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    static func text(for exercise: PlannedExercise) -> String {
-        let sets = exercise.sortedSets
-        guard !sets.isEmpty else { return "세트 없음" }
-        let target = WeightFormatter.targetRange(
-            weights: sets.map(\.targetWeight),
-            reps: sets.first?.targetReps ?? 0
-        )
-        return "\(sets.count)세트 · \(target)"
     }
 }
 

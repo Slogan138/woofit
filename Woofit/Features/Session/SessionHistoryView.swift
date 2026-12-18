@@ -86,33 +86,41 @@ private struct SessionRow: View {
     let session: WorkoutSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(session.routineName)
-                    .font(Typography.itemName)
-                Spacer(minLength: 8)
-                Text("\(session.successSetCount)/\(session.totalSetCount) 세트")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 6) {
-                Text(session.startedAt, format: .dateTime.month().day())
-                if session.endedAt != nil {
-                    Text("· \(WeightFormatter.duration(session.duration))")
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(session.startedAt, format: .dateTime.month().day().weekday())
                 if session.state != .completed {
                     StateBadge(state: session.state)
                 }
+                Spacer()
+                if session.endedAt != nil {
+                    Label(WeightFormatter.duration(session.duration), systemImage: "clock")
+                }
             }
-            .font(Typography.secondary)
-            .monospacedDigit()
+            .font(.subheadline)
             .foregroundStyle(.secondary)
 
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(session.routineName).font(Typography.itemName)
+                    Spacer()
+                    result
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(session.routineName).font(Typography.itemName)
+                    result
+                }
+            }
             SuccessBar(success: session.successSetCount, total: session.totalSetCount)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+    }
+
+    private var result: some View {
+        Text("성공 \(session.successSetCount)/\(session.totalSetCount)세트")
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
     }
 }
 
