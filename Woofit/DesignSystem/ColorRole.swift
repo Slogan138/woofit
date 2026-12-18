@@ -19,8 +19,14 @@ enum ColorRole {
     /// 애플이 정한 대로 따라간다.
     static let cardSurface = Color(.secondarySystemBackground)
 
-    /// 진행 표시에만 쓰는 인디고→바이올렛 램프. 브랜드 색이 그라디언트로 드러나는
-    /// 유일한 자리다 — 버튼과 텍스트는 단색 `accent` 를 쓴다(계획 15).
+    /// 흰색 제목의 대비를 유지하는 루틴 표지.
+    static let routineBackdrop = LinearGradient(
+        colors: [Color(red: 0.19, green: 0.15, blue: 0.42), Color(red: 0.37, green: 0.28, blue: 0.78)],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    /// 세션 진행률(계획 15).
     static let progress = LinearGradient(
         colors: [accent, Color("BrandViolet")],
         startPoint: .leading,

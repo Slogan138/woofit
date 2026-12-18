@@ -7,21 +7,20 @@ import WoofitCore
 struct RoutineDetailView: View {
     let routine: Routine
 
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.watchSyncService) private var syncService
-    @Environment(SessionCoordinator.self) private var coordinator
-
     @State private var isEditing = false
 
     var body: some View {
         List {
-            Section {
-                LabeledContent("부위", value: routine.category.isEmpty ? "미지정" : routine.category)
-                LabeledContent("반복 요일", value: routine.isScheduled ? Weekday.label(mask: routine.weekdayMask) : "미지정")
-                LabeledContent("구성", value: "\(routine.sortedExercises.count)종목 · \(routine.totalSetCount)세트")
-                if !routine.note.isEmpty {
-                    LabeledContent("메모", value: routine.note)
-                }
+            RoutineOverview(routine: routine, isToday: false)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            if !routine.note.isEmpty {
+                Label(routine.note, systemImage: "note.text")
+                    .font(.subheadline)
+            }
+            if routine.sortedExercises.isEmpty {
+                ContentUnavailableView("종목이 없습니다", systemImage: "dumbbell",
+                                       description: Text("편집에서 종목을 추가하세요."))
             }
 
             ForEach(routine.sortedExercises) { exercise in
@@ -43,10 +42,13 @@ struct RoutineDetailView: View {
                     }
                 } header: {
                     Text(exercise.name)
+                        .font(Typography.itemName)
+                        .foregroundStyle(.primary)
+                        .textCase(nil)
                 }
             }
         }
-        .navigationTitle(routine.resolvedTitle)
+        .navigationTitle("루틴 상세")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -55,28 +57,7 @@ struct RoutineDetailView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !routine.sortedExercises.isEmpty {
-                Button {
-                    coordinator.start(from: routine, in: modelContext, syncService: syncService)
-                } label: {
-                    Text("시작")
-                        .font(Typography.itemName)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(.bar)
-            }
-        }
-        .overlay {
-            if routine.sortedExercises.isEmpty {
-                ContentUnavailableView(
-                    "종목이 없습니다",
-                    systemImage: "list.bullet",
-                    description: Text("루틴을 편집하거나 마크다운을 가져와 종목을 추가하세요.")
-                )
+                RoutineStartBar(routine: routine)
             }
         }
         .sheet(isPresented: $isEditing) {

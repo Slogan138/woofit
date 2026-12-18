@@ -66,6 +66,12 @@ public extension Routine {
         return category.isEmpty ? "이름 없는 루틴" : category
     }
 
+    /// 제목과 부위가 같으면 구성만 표시한다(F-2).
+    var compositionLabel: String {
+        let counts = "\(sortedExercises.count)종목 · \(totalSetCount)세트"
+        return category.isEmpty || category == resolvedTitle ? counts : "\(category) · \(counts)"
+    }
+
     /// 종목을 끝에 붙이고 순서를 매긴다.
     @discardableResult
     func appendExercise(named rawName: String) -> PlannedExercise {

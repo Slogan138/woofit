@@ -276,3 +276,24 @@ func editingExistingRoutineWeekdayAppliesImmediately() throws {
 
     #expect(routine.isScheduled(on: .monday))
 }
+
+@Test("오늘 루틴은 무게와 횟수가 다른 세트의 범위를 각각 보여준다")
+func plannedTargetSummary() {
+    let exercise = PlannedExercise(name: "스쿼트")
+    #expect(exercise.targetSummary == nil)
+    exercise.appendSets(count: 2, weight: 80, reps: 10)
+    #expect(exercise.targetSummary == "80kg × 10")
+    exercise.appendSet(weight: 90, reps: 6)
+    #expect(exercise.targetSummary == "80~90kg × 6~10")
+    exercise.appendSet(weight: 85, reps: 12)
+    #expect(exercise.targetSummary == "80~90kg × 6~12")
+}
+
+@Test("루틴 제목에 부위를 대신 표시할 때는 요약에 부위를 중복하지 않는다")
+func routineCompositionLabel() {
+    let routine = Routine(category: "하체")
+    #expect(routine.compositionLabel == "0종목 · 0세트")
+    routine.name = "금요일"
+    routine.appendExercise(named: "스쿼트").appendSets(count: 3, weight: 80, reps: 8)
+    #expect(routine.compositionLabel == "하체 · 1종목 · 3세트")
+}
