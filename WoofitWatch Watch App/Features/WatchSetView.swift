@@ -17,6 +17,7 @@ struct WatchSetView: View {
     @Environment(\.watchSyncService) private var syncService
     @Environment(\.workoutSessionController) private var workoutSessionController
     @State private var selectedPage = SessionPage.workout
+    @State private var isChoosingExercise = false
     @State private var pendingFailureSet: SessionSet?
     @State private var isConfirmingAbandon = false
     @State private var recordFeedback = RecordFeedback()
@@ -65,6 +66,34 @@ struct WatchSetView: View {
             guard feedback.sequence > 0 else { return nil }
             return feedback.isSuccess ? .success : .warning
         }
+        .sheet(isPresented: $isChoosingExercise) {
+            NavigationStack {
+                List(runner.session.sortedExercises) { exercise in
+                    Button {
+                        guard let next = exercise.nextPendingSet else { return }
+                        runner.focus(on: next)
+                        isChoosingExercise = false
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(exercise.name)
+                                let sets = exercise.sortedSets
+                                Text(exercise.isComplete ? "완료" : "\(sets.count { $0.result.isRecorded })/\(sets.count)세트")
+                                    .font(Typography.secondary)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if runner.focusedSet?.exercise?.id == exercise.id {
+                                Image(systemName: "checkmark")
+                                    .accessibilityLabel("현재 종목")
+                            }
+                        }
+                    }
+                    .disabled(exercise.isComplete)
+                }
+                .navigationTitle("종목 이동")
+            }
+        }
         .sheet(item: $pendingFailureSet) { set in
             WatchFailureInputView(set: set) { actualReps, actualWeight in
                 recordFailure(for: set, actualReps: actualReps, actualWeight: actualWeight)
@@ -86,12 +115,11 @@ struct WatchSetView: View {
         .onChange(of: runner.lastRecordedSet) { _, set in
             guard let set, let payload = SetResultPayload.make(for: set) else { return }
             try? syncService?.sendSetResult(payload)
-            // 세트 하나만 보내면 폰이 그 세션을 아직 모를 때 붙일 곳이 없다.
-            // 진행 상태 전체도 함께 갱신한다(F-8).
-            try? syncService?.sendInProgressSession(SessionSnapshotPayload.make(for: runner.session))
         }
-        // 휴식은 세트 기록과 달리 `lastRecordedSet` 을 바꾸지 않아 위 경로에 걸리지 않는다.
-        // 보내지 않으면 폰은 "쉬는 중"을 영영 모르고 잠금화면 시계가 뜨지 않는다(F-16).
+        // 세트 결과와 달리 종목 선택도 진행 상태를 바꾼다(F-4, F-8).
+        .onChange(of: runner.localProgressChangedAt) { _, _ in
+            try? syncService?.sendInProgressSession(.make(for: runner.session))
+        }
         .onChange(of: runner.restingSet?.restStartedAt) { _, _ in
             try? syncService?.sendInProgressSession(SessionSnapshotPayload.make(for: runner.session))
         }
@@ -132,6 +160,7 @@ struct WatchSetView: View {
                     from: from,
                     to: to,
                     lastRecordedSet: runner.lastRecordedSet,
+                    onChooseExercise: { isChoosingExercise = true },
                     onStart: {
                         if let next = to.nextPendingSet {
                             runner.focus(on: next)
@@ -192,9 +221,22 @@ struct WatchSetView: View {
         ScrollView {
             VStack(spacing: 8) {
                 if let set = runner.focusedSet {
-                    Text(exercise.name)
-                        .font(Typography.itemName)
-                        .multilineTextAlignment(.center)
+                    Button {
+                        isChoosingExercise = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(exercise.name)
+                                .font(Typography.itemName)
+                                .multilineTextAlignment(.center)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption.bold())
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("종목 이동, \(exercise.name)")
 
                     SetProgressPips(sets: exercise.sortedSets, focusedSetID: set.id)
 
@@ -213,7 +255,7 @@ struct WatchSetView: View {
                             // 바를 잡은 손·땀 손이 이 앱의 실제 사용 맥락이라 더블 탭으로도
                             // 기록되게 한다. 애플이 정한 표준 제스처다(원칙 1).
                             // 화면 밖 컨트롤도 단축키 후보가 되므로 선택 페이지로 제한한다(F-20).
-                            .handGestureShortcut(.primaryAction, isEnabled: selectedPage == .workout)
+                            .handGestureShortcut(.primaryAction, isEnabled: selectedPage == .workout && !isChoosingExercise)
                     }
                     // 땀 손으로 가장 자주 누르는 버튼이라 최소 터치 영역을 키운다(디자인 토큰 계획 ⑤).
                     .controlSize(.large)

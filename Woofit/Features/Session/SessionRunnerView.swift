@@ -114,13 +114,9 @@ struct SessionRunnerView: View {
         // VoiceOver 등 접근성 조작으로 뒤에서 기록되는 걸 막기 위해 직접 비활성화한다.
         // `safeAreaInset` 뒤에 붙여야 하단 버튼까지 함께 잠긴다.
         .disabled(isShowingFullScreenOverlay)
-        // 화면을 보지 않고 누르는 버튼이라 기록이 실제로 남았음을 촉각으로 확인시킨다.
-        // 되돌리기(기록 수 감소)에는 울리지 않는다.
-        // 세트를 기록할 때마다 워치로 진행 상태를 보낸다(F-8). 워치는 세트마다
-        // `sendSetResult` 를 보내지만 폰에는 그 경로가 없어 기록이 넘어가지 않았다.
-        // `updateApplicationContext` 는 최신 것만 도착하면 되는 채널이라 매 세트가 부담이 아니다.
-        .onChange(of: runner.session.recordedSetCount) { _, _ in
-            try? syncService?.sendInProgressSession(SessionSnapshotPayload.make(for: runner.session))
+        // 기록 없이 종목만 바꾼 경우에도 워치에 위치를 보낸다(F-4, F-8).
+        .onChange(of: runner.localProgressChangedAt) { _, _ in
+            try? syncService?.sendInProgressSession(.make(for: runner.session))
             refreshPresence()
         }
         // 휴식을 시작·종료하면 잠금화면의 시계도 따라가야 한다(F-16).

@@ -10,6 +10,7 @@ struct WatchNextExerciseView: View {
     let from: SessionExercise
     let to: SessionExercise
     let lastRecordedSet: SessionSet?
+    let onChooseExercise: () -> Void
     let onStart: () -> Void
     let onUndoLast: () -> Void
 
@@ -36,6 +37,8 @@ struct WatchNextExerciseView: View {
 
                 Button("시작", action: onStart)
                     .buttonStyle(.borderedProminent)
+
+                Button("종목 이동", systemImage: "list.bullet", action: onChooseExercise)
 
                 if lastRecordedSet != nil {
                     Button("직전 기록 되돌리기", action: onUndoLast)
@@ -69,6 +72,7 @@ struct WatchNextExerciseView: View {
             from: session.sortedExercises[0],
             to: session.sortedExercises[1],
             lastRecordedSet: session.allSets.first,
+            onChooseExercise: {},
             onStart: {},
             onUndoLast: {}
         )

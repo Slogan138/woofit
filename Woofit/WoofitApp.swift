@@ -47,6 +47,7 @@ struct WoofitApp: App {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             syncService.consumeReceivedContext()
+            syncService.resendCurrentSession()
         }
     }
 }

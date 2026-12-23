@@ -811,3 +811,34 @@ func dismissEndedSessionKeepsState(completed: Bool) throws {
     #expect(session.state == state)
     #expect(session.endedAt == endedAt)
 }
+
+@MainActor
+@Test("두 번째 종목부터 시작해 성공·실패·건너뜀 후에도 같은 종목을 이어가고 미룬 종목까지 마친다")
+func finishSelectedExerciseBeforeReturning() throws {
+    let container = try WoofitModelContainer.makeInMemoryContainer()
+    let routine = makeThreeExerciseRoutine()
+    container.mainContext.insert(routine)
+    routine.sortedExercises[1].appendSets(count: 3, weight: 40, reps: 10)
+    let session = WorkoutSession.start(from: routine)
+    container.mainContext.insert(session)
+    let runner = SessionRunner(session: session)
+    let exercises = session.sortedExercises
+    let sets = exercises[1].sortedSets
+    runner.focus(on: sets[0])
+    runner.recordSuccess()
+    #expect(runner.focusedSet?.id == sets[1].id)
+    runner.recordFailure(actualReps: 7)
+    #expect(runner.focusedSet?.id == sets[2].id)
+    runner.skip()
+    #expect(runner.focusedSet?.id == sets[3].id)
+    runner.recordSuccess()
+    #expect(runner.phase == .transition(from: exercises[1], to: exercises[2]))
+    #expect(runner.focusedSet?.exercise?.id == exercises[2].id)
+    runner.refreshFromRemoteChange()
+    #expect(runner.phase == .transition(from: exercises[1], to: exercises[2]))
+    #expect(exercises[0].sortedSets.first?.result == .pending)
+    runner.recordSuccess()
+    #expect(runner.focusedSet?.exercise?.id == exercises[0].id)
+    runner.recordSuccess()
+    #expect(session.state == .completed)
+}

@@ -257,3 +257,61 @@ func newerResultPreservesIndependentRestUpdate() throws {
     #expect(received.result == .failure)
     #expect(received.restSeconds == 20)
 }
+
+@MainActor
+@Test("폰에서 기록 없이 바꾼 종목을 워치가 이어받고 재실행·역순 수신 후에도 최신 세트를 유지한다")
+func selectedExerciseSurvivesHandoff() throws {
+    let phone = try makeContainer()
+    let watch = try makeContainer()
+    let routine = Routine(name: "순서 변경")
+    phone.mainContext.insert(routine)
+    for name in ["스쿼트", "레그 컬"] {
+        routine.appendExercise(named: name).appendSets(count: 3, weight: 40, reps: 10)
+    }
+    let session = WorkoutSession.start(from: routine)
+    phone.mainContext.insert(session)
+    let source = SessionRunner(session: session)
+    let original = SessionSnapshotPayload.make(for: session)
+    let target = watch.mainContext
+    try SyncMerger.mergeInProgress(original, into: target)
+    let stored = try #require(try SessionRestore.fetchInProgress(in: target))
+    let receiver = SessionRunner(session: stored)
+    let sets = session.sortedExercises[1].sortedSets
+    source.focus(on: sets[0])
+    let selected = SessionSnapshotPayload.make(for: session)
+    #expect(selected != original)
+    let data = try JSONEncoder().encode(selected)
+    try SyncMerger.mergeInProgress(JSONDecoder().decode(SessionSnapshotPayload.self, from: data), into: target)
+    receiver.refreshFromRemoteChange()
+    #expect(receiver.focusedSet?.id == sets[0].id)
+    source.recordSuccess()
+    try SyncMerger.mergeInProgress(.make(for: session), into: target)
+    try SyncMerger.mergeInProgress(selected, into: target)
+    try SyncMerger.mergeInProgress(original, into: target)
+    receiver.refreshFromRemoteChange()
+    #expect(receiver.focusedSet?.id == sets[1].id)
+    #expect(SessionRunner(session: stored).focusedSet?.id == sets[1].id)
+    #expect(receiver.localProgressChangedAt == nil)
+    #expect(SessionLiveSnapshot.make(for: stored)?.exerciseName == "레그 컬")
+    let priorProgress = SessionSnapshotPayload.make(for: session)
+    receiver.focus(on: stored.sortedExercises[0].sortedSets[1])
+    try SyncMerger.mergeInProgress(priorProgress, into: target)
+    receiver.refreshFromRemoteChange()
+    #expect(receiver.focusedSet?.id == stored.sortedExercises[0].sortedSets[1].id)
+    try SyncMerger.mergeInProgress(.make(for: stored), into: phone.mainContext)
+    source.refreshFromRemoteChange()
+    #expect(source.focusedSet?.id == session.sortedExercises[0].sortedSets[1].id)
+}
+
+@MainActor
+@Test("재연결로 늦게 들어온 진행 스냅샷은 이미 종료한 세션을 다시 열지 않는다")
+func progressRetryCannotReopenEndedSession() throws {
+    let container = try makeContainer()
+    let session = startedSession(named: "운동", in: container.mainContext)
+    let stale = SessionSnapshotPayload.make(for: session)
+    session.abandon()
+    let end = session.endedAt
+    try SyncMerger.mergeInProgress(stale, into: container.mainContext)
+    #expect(session.state == .abandoned)
+    #expect(session.endedAt == end)
+}
