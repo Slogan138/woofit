@@ -6,7 +6,7 @@ import WoofitCore
 /// 마크다운 형식·카테고리 프리셋 등 나머지 항목은 그 기능(F-6)과 함께 생긴다.
 struct SettingsView: View {
     @Environment(\.watchSyncService) private var syncService
-    @State private var watchAppLauncher = WatchAppLauncher()
+    let watchAppLauncher: WatchAppLauncher
 
     @AppStorage(NudgeThresholds.askKey) private var askMinutes = NudgeThresholds.default.askMinutes
     @AppStorage(NudgeThresholds.offerEndKey) private var offerEndMinutes = NudgeThresholds.default.offerEndMinutes
@@ -38,6 +38,9 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("워치 앱 자동 실행", value: watchAppLauncher.status.label)
+                    if let result = watchAppLauncher.lastLaunchResult {
+                        LabeledContent("최근 실행 요청", value: result)
+                    }
                 } footer: {
                     Text("폰에서 세션을 시작할 때 애플워치의 Woofit 을 함께 띄웁니다. 건강 앱의 운동 쓰기 권한이 필요하고, 꺼져 있으면 워치를 손으로 열어야 합니다.")
                 }
@@ -67,6 +70,6 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(watchAppLauncher: WatchAppLauncher())
         .modelContainer(try! WoofitModelContainer.makeInMemoryContainer())
 }

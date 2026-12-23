@@ -522,7 +522,7 @@
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "운동을 마치면 근력 운동 기록을 건강 앱에 저장합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKBackgroundModes = "workout-processing";
+				INFOPLIST_FILE = "WoofitWatch-Info.plist";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = io.jwp.woofit;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -555,7 +555,7 @@
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "운동을 마치면 근력 운동 기록을 건강 앱에 저장합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKBackgroundModes = "workout-processing";
+				INFOPLIST_FILE = "WoofitWatch-Info.plist";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = io.jwp.woofit;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
