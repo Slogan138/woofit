@@ -104,7 +104,7 @@ Package.swift 의 `.macOS(.v26)` 이 그대로 유지된다.
       할 일은 "만들지 않는다": `start()` 호출을 `WatchRoutinePreviewView.start()`
       단 한 곳에만 두고, 다른 어떤 지점에서도 호출하지 않았다
 - [x] 9. 빌드 설정 — `INFOPLIST_KEY_NSHealthUpdateUsageDescription`,
-      `INFOPLIST_KEY_WKBackgroundModes = "workout-processing"`,
+      `WoofitWatch-Info.plist`의 `WKBackgroundModes` 배열에 `workout-processing` 포함,
       `CODE_SIGN_ENTITLEMENTS`(`WoofitWatch Watch App.entitlements` 신설,
       `com.apple.developer.healthkit`). Debug·Release 두 구성 모두 반영
 

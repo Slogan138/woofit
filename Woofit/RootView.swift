@@ -9,7 +9,6 @@ struct RootView: View {
     @Environment(\.sessionNotifications) private var sessionNotifications
     @Environment(\.scenePhase) private var scenePhase
     @State private var coordinator = SessionCoordinator()
-    @State private var watchAppLauncher = WatchAppLauncher()
 
     var body: some View {
         @Bindable var coordinator = coordinator
@@ -22,12 +21,11 @@ struct RootView: View {
                 SessionHistoryView()
             }
             Tab("설정", systemImage: "gearshape") {
-                SettingsView()
+                SettingsView(watchAppLauncher: coordinator.watchAppLauncher)
             }
         }
         .environment(coordinator)
         .task {
-            coordinator.watchAppLauncher = watchAppLauncher
             coordinator.restoreIfNeeded(in: modelContext)
             try? syncService?.pushRoutines(in: modelContext)
             reconcilePresence()
