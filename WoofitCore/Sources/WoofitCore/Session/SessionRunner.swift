@@ -33,7 +33,9 @@ extension RunnerPhase: Equatable {
 public final class SessionRunner: Identifiable, Hashable {
     public var id: UUID { session.id }
     public private(set) var session: WorkoutSession
-    public var focusedSet: SessionSet?
+    public private(set) var focusedSet: SessionSet?
+    /// 수신한 위치를 다시 송신하지 않도록 로컬 조작에서만 갱신한다(F-8).
+    public private(set) var localProgressChangedAt: Date?
     public private(set) var phase: RunnerPhase
     public private(set) var lastRecords: [String: LastRecord]
     /// 가장 최근에 기록한 세트. 워치처럼 세트 목록 전체를 보여줄 수 없는 화면에서
@@ -43,8 +45,9 @@ public final class SessionRunner: Identifiable, Hashable {
     public init(session: WorkoutSession, lastRecords: [String: LastRecord] = [:]) {
         self.session = session
         self.lastRecords = lastRecords
-        self.focusedSet = session.nextPendingSet
-        self.phase = session.currentExercise.map(RunnerPhase.recording) ?? .finished
+        let initial = session.resumeSet
+        self.focusedSet = initial
+        self.phase = initial?.exercise.map(RunnerPhase.recording) ?? .finished
         // 앱이 다시 뜬 경우다. 여기서 복원하지 않으면 화면을 탭해도 휴식이 시작되지
         // 않는다 — `toggleRest` 가 이 값에 기대기 때문이다(F-5).
         self.lastRecordedSet = session.lastRecordedSet
@@ -65,13 +68,6 @@ public final class SessionRunner: Identifiable, Hashable {
     }
 
     /// 상대 기기에서 기록이 도착해 세션 데이터가 바뀌었을 때 진행 위치를 다시 잡는다(F-8).
-    ///
-    /// `refreshPhase` 는 로컬 조작(기록·되돌리기·이동)에서만 불린다. 그래서 같은 종목
-    /// 안에서는 세트 결과가 화면에 반영되는데, **상대가 종목을 넘어가면 따라가지 못했다** —
-    /// 이쪽 러너는 여전히 이전 종목을 기록 중으로 알고 있기 때문이다.
-    ///
-    /// 로컬 조작과 달리 "방금 어느 세트를 눌렀는지"가 없으므로 남은 첫 세트를 초점으로
-    /// 삼는다. 상대가 이미 넘어갔으니 전환 화면을 거치지 않고 바로 그 종목을 기록 중으로 둔다.
     public func refreshFromRemoteChange() {
         // **상대가 끝낸 세션을 되살리지 않는다.** `refreshPhase` 는 남은 세트가 있으면
         // `reopen()` 을 부르는데, 그건 로컬에서 마지막 세트를 되돌린 경우를 위한 것이다.
@@ -82,8 +78,11 @@ public final class SessionRunner: Identifiable, Hashable {
             focusedSet = nil
             return
         }
-        focusedSet = session.nextPendingSet
-        if let exercise = focusedSet?.exercise ?? session.currentExercise {
+        let next = session.resumeSet
+        // 휴식이나 이전 스냅샷의 재수신으로 로컬 전환 화면이 닫히지 않게 한다.
+        if case .transition = phase, let next, next.id == focusedSet?.id { return }
+        focusedSet = next
+        if let exercise = next?.exercise {
             refreshPhase(around: exercise)
             return
         }
@@ -93,7 +92,9 @@ public final class SessionRunner: Identifiable, Hashable {
     }
 
     public func focus(on set: SessionSet) {
-        focusedSet = set
+        guard session.state == .inProgress, set.result == .pending,
+              set.exercise?.session?.id == session.id else { return }
+        select(set)
         refreshPhase(around: set.exercise)
     }
 
@@ -103,8 +104,7 @@ public final class SessionRunner: Identifiable, Hashable {
         stopOtherRest(than: target, at: date)
         target.markSuccess(at: date)
         lastRecordedSet = target
-        advanceFocus()
-        refreshPhase(around: target.exercise)
+        advance(after: target)
     }
 
     /// 실패. 실제 횟수가 인자로 강제되므로 D1 불변식을 우회할 수 없다.
@@ -118,8 +118,7 @@ public final class SessionRunner: Identifiable, Hashable {
         stopOtherRest(than: target, at: date)
         target.markFailure(actualReps: actualReps, actualWeight: actualWeight, at: date)
         lastRecordedSet = target
-        advanceFocus()
-        refreshPhase(around: target.exercise)
+        advance(after: target)
     }
 
     public func skip(_ set: SessionSet? = nil, at date: Date = Date()) {
@@ -127,8 +126,7 @@ public final class SessionRunner: Identifiable, Hashable {
         stopOtherRest(than: target, at: date)
         target.markSkipped(at: date)
         lastRecordedSet = target
-        advanceFocus()
-        refreshPhase(around: target.exercise)
+        advance(after: target)
     }
 
     /// 기록한 세트를 되돌린다. 휴식 시간은 남는다 — 실제로 쉰 것은 사실이기 때문이다.
@@ -140,7 +138,7 @@ public final class SessionRunner: Identifiable, Hashable {
     public func undo(_ set: SessionSet) {
         set.clearResult()
         if lastRecordedSet?.id == set.id { lastRecordedSet = nil }
-        focusedSet = set
+        select(set)
         refreshPhase(around: set.exercise)
     }
 
@@ -183,8 +181,22 @@ public final class SessionRunner: Identifiable, Hashable {
         return true
     }
 
-    private func advanceFocus() {
-        focusedSet = session.nextPendingSet
+    private func select(_ set: SessionSet?) {
+        focusedSet = set
+        session.focusedSetID = set?.id
+        let now = Date()
+        session.focusUpdatedAt = now
+        localProgressChangedAt = now
+    }
+
+    private func advance(after set: SessionSet) {
+        guard let exercise = set.exercise else { return }
+        refreshPhase(around: exercise)
+        switch phase {
+        case .recording(let current): select(current.nextPendingSet)
+        case .transition(_, let next): select(next.nextPendingSet)
+        case .finished: select(nil)
+        }
     }
 
     /// 측정 중인 세트가 지금 기록하려는 세트와 다르면 먼저 종료한다. 같은 세트면

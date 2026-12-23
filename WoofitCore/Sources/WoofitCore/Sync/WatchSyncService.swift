@@ -189,6 +189,20 @@ public final class WatchSyncService: NSObject {
         }
     }
 
+    #if os(iOS)
+    /// 활성화 전이나 워치 재설치 중 놓친 전송은 저장소의 최신 진행 위치로 복구한다(F-8).
+    public func resendCurrentSession() {
+        guard canTransfer, session.isWatchAppInstalled else { return }
+        do {
+            if let current = try SessionRestore.fetchInProgress(in: container.mainContext) {
+                try sendInProgressSession(.make(for: current))
+            }
+        } catch {
+            Self.logger.error("진행 세션 재전송 실패: \(String(describing: error), privacy: .public)")
+        }
+    }
+    #endif
+
     // MARK: - 워치 → 폰
 
     /// 세트 하나를 기록하자마자 큐에 넣는다. 기록 자체는 로컬에 이미 끝나 있으므로
@@ -254,6 +268,7 @@ public final class WatchSyncService: NSObject {
         if wantsRoutines {
             Self.logger.info("워치가 루틴을 요청했다")
             try? pushRoutines(in: container.mainContext)
+            resendCurrentSession()
         }
         #endif
         // **화면과 같은 컨텍스트에 반영한다.** 별도 컨텍스트에 저장하면 열려 있는
@@ -307,6 +322,7 @@ public final class WatchSyncService: NSObject {
         #if os(iOS)
         try? pushRoutines(in: container.mainContext)
         try? sendNudgeThresholds(.stored())
+        resendCurrentSession()
         #endif
     }
 
@@ -405,6 +421,16 @@ extension WatchSyncService: WCSessionDelegate {
     }
 
     #if os(iOS)
+    public nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor in self.resendCurrentSession() }
+    }
+
+    public nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in
+            if self.session.isReachable { self.resendCurrentSession() }
+        }
+    }
+
     public nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     public nonisolated func sessionDidDeactivate(_ session: WCSession) {

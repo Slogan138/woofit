@@ -221,6 +221,8 @@ public struct SessionSnapshotPayload: Codable, Hashable, Sendable {
     public var endedAt: Date?
     public var state: SessionState
     public var sets: [SetResultPayload]
+    public var focusedSetID: UUID?
+    public var focusUpdatedAt: Date?
 
     public init(
         sessionID: UUID,
@@ -230,7 +232,9 @@ public struct SessionSnapshotPayload: Codable, Hashable, Sendable {
         startedAt: Date,
         endedAt: Date?,
         state: SessionState,
-        sets: [SetResultPayload]
+        sets: [SetResultPayload],
+        focusedSetID: UUID? = nil,
+        focusUpdatedAt: Date? = nil
     ) {
         self.sessionID = sessionID
         self.routineID = routineID
@@ -240,6 +244,8 @@ public struct SessionSnapshotPayload: Codable, Hashable, Sendable {
         self.endedAt = endedAt
         self.state = state
         self.sets = sets
+        self.focusedSetID = focusedSetID
+        self.focusUpdatedAt = focusUpdatedAt
     }
 }
 
@@ -253,7 +259,9 @@ public extension SessionSnapshotPayload {
             startedAt: session.startedAt,
             endedAt: session.endedAt,
             state: session.state,
-            sets: session.allSets.compactMap(SetResultPayload.makeSnapshotEntry(for:))
+            sets: session.allSets.compactMap(SetResultPayload.makeSnapshotEntry(for:)),
+            focusedSetID: session.focusedSetID,
+            focusUpdatedAt: session.focusUpdatedAt
         )
     }
 }

@@ -31,8 +31,15 @@ public enum SyncMerger {
     public static func merge(_ payload: SessionSnapshotPayload, into context: ModelContext) throws -> Bool {
         guard try !SessionDeletion.contains(payload.sessionID, in: context) else { return false }
         let session = try fetchOrCreateSession(payload, in: context)
+        // 재연결 때 뒤늦게 도착한 진행 상태로 완료·중단 세션을 다시 열지 않는다(F-8).
+        if session.state != .inProgress && payload.state == .inProgress { return false }
         for setPayload in payload.sets {
             try merge(setPayload, into: context)
+        }
+        if let updated = payload.focusUpdatedAt, updated > (session.focusUpdatedAt ?? .distantPast),
+           let id = payload.focusedSetID, session.allSets.contains(where: { $0.id == id }) {
+            session.focusedSetID = id
+            session.focusUpdatedAt = updated
         }
         session.endedAt = payload.endedAt
         session.state = payload.state

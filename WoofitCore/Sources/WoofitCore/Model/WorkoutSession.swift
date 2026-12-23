@@ -17,6 +17,9 @@ public final class WorkoutSession {
     public var stateRaw: String = SessionState.inProgress.rawValue
     /// 일시정지 시작 시각. 일시정지 중일 때만 값이 있다. 세션 복원에 쓴다(F-3).
     public var pausedAt: Date?
+    /// 기록 없이 종목만 옮긴 경우도 복원한다(F-4, F-8).
+    public internal(set) var focusedSetID: UUID?
+    public internal(set) var focusUpdatedAt: Date?
     /// 과거 운동일지 가져오기(F-13)의 비고 열. 무게를 그렇게 정한 판단 근거 등을 담는다.
     public var note: String = ""
 
@@ -115,6 +118,14 @@ public extension WorkoutSession {
     /// 다음에 수행해야 할 세트. 앞에서부터 첫 `pending` 을 찾는다.
     var nextPendingSet: SessionSet? {
         allSets.first { $0.result == .pending }
+    }
+
+    /// 위치가 없는 기존 기록은 루틴 순서를 따르고, 이미 처리한 세트는 다시 열지 않는다.
+    var resumeSet: SessionSet? {
+        guard let focusedSetID, let selected = allSets.first(where: { $0.id == focusedSetID })
+        else { return nextPendingSet }
+        if selected.result == .pending { return selected }
+        return selected.exercise?.nextPendingSet ?? nextPendingSet
     }
 
     /// 현재 진행 중인 종목. 남은 세트가 있는 첫 종목이다.
