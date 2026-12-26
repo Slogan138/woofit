@@ -842,3 +842,46 @@ func finishSelectedExerciseBeforeReturning() throws {
     runner.recordSuccess()
     #expect(session.state == .completed)
 }
+
+@MainActor
+@Test("워치 휴식 중 다음 세트 목표를 유지하고 기록하면 휴식이 자동 종료된다")
+func restPreservesNextTarget() throws {
+    let container = try WoofitModelContainer.makeInMemoryContainer()
+    let routine = makeRoutine(sets: 1)
+    container.mainContext.insert(routine)
+    routine.sortedExercises[0].appendSet(weight: 85, reps: 4)
+    let session = WorkoutSession.start(from: routine)
+    container.mainContext.insert(session)
+    let runner = SessionRunner(session: session)
+    let start = session.startedAt
+    runner.recordSuccess(at: start)
+    runner.toggleRest(at: start)
+    #expect(runner.restingSet?.restStartedAt == start)
+    #expect(runner.focusedSet?.targetWeight == 85)
+    #expect(runner.focusedSet?.targetReps == 4)
+    runner.recordFailure(actualReps: 3, at: start.addingTimeInterval(155))
+    #expect(runner.restingSet == nil)
+    #expect(session.allSets.first?.restSeconds == 155)
+}
+
+@MainActor
+@Test("워치 중단 확인 중 폰에서 완료되면 뒤늦은 중단이 완료 기록을 덮어쓰지 않는다")
+func remoteCompletionWinsOverPendingDismissal() throws {
+    let container = try WoofitModelContainer.makeInMemoryContainer()
+    let routine = makeRoutine(sets: 2)
+    container.mainContext.insert(routine)
+    let session = WorkoutSession.start(from: routine)
+    container.mainContext.insert(session)
+    let runner = SessionRunner(session: session)
+    let start = session.startedAt
+    runner.recordSuccess(at: start)
+    runner.toggleRest(at: start)
+    let ended = start.addingTimeInterval(30)
+    session.allSets[1].markSuccess(at: ended)
+    session.finish(at: ended)
+    runner.refreshFromRemoteChange()
+    #expect(!runner.closeForDismissal(at: ended.addingTimeInterval(5)))
+    #expect(session.state == .completed)
+    #expect(session.endedAt == ended)
+    #expect(session.allSets[0].restSeconds == 30)
+}

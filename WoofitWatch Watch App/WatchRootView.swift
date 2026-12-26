@@ -25,6 +25,41 @@ struct WatchRootView: View {
     }
 
     var body: some View {
+        // 전체 화면 모달의 시스템 X는 확인 없이 닫히므로 세션 자체를 루트로 표시한다(F-14).
+        ZStack {
+            if let runner = coordinator.activeRunner {
+                WatchSetView(runner: runner, onEnd: endSession)
+                    .id(runner.id)
+            } else {
+                routineList
+            }
+        }
+        .task {
+            // 앱이 꺼져 있는 동안 폰에서 시작한 세션은 활성화 시점에 저장소로 들어온다.
+            syncService?.consumeReceivedContext()
+            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
+            requestRoutinesIfEmpty()
+        }
+        // 앱이 이미 떠 있는데 세션이 도착하는 경우는 이 값의 변화로만 알 수 있다.
+        .onChange(of: syncService?.latestInProgressSession) { _, payload in
+            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
+            if let runner = coordinator.activeRunner, runner.id == payload?.sessionID {
+                runner.refreshFromRemoteChange()
+                // 상대가 끝냈으면 이쪽 화면도 닫는다. 요약은 끝낸 기기가 보여준다.
+                if runner.session.state != .inProgress { endSession() }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
+            requestRoutinesIfEmpty()
+        }
+    }
+}
+
+private extension WatchRootView {
+
+    var routineList: some View {
         NavigationStack {
             List {
                 if let todaysRoutine {
@@ -59,40 +94,7 @@ struct WatchRootView: View {
         }
         .disabled(coordinator.isEndingSession)
         .environment(coordinator)
-        // 폰에서 시작한 세션을 그대로 연다(F-8). 워치에서 시작한 세션도 같은 자리로 열린다.
-        .fullScreenCover(item: Binding(
-            get: { coordinator.activeRunner },
-            set: { runner in
-                // 시스템 X는 완료 버튼을 거치지 않으므로 nil 변경을 공통 종료 처리에 연결한다(F-14).
-                if runner == nil { endSession() }
-            }
-        )) { runner in
-            WatchSetView(runner: runner, onEnd: endSession)
-        }
-        .task {
-            // 앱이 꺼져 있는 동안 폰에서 시작한 세션은 활성화 시점에 저장소로 들어온다.
-            syncService?.consumeReceivedContext()
-            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
-            requestRoutinesIfEmpty()
-        }
-        // 앱이 이미 떠 있는데 세션이 도착하는 경우는 이 값의 변화로만 알 수 있다.
-        .onChange(of: syncService?.latestInProgressSession) { _, payload in
-            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
-            if let runner = coordinator.activeRunner, runner.id == payload?.sessionID {
-                runner.refreshFromRemoteChange()
-                // 상대가 끝냈으면 이쪽 화면도 닫는다. 요약은 끝낸 기기가 보여준다.
-                if runner.session.state != .inProgress { endSession() }
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            coordinator.restoreIfNeeded(in: modelContext, workoutSessionController: workoutSessionController)
-            requestRoutinesIfEmpty()
-        }
     }
-}
-
-private extension WatchRootView {
 
     func endSession() {
         coordinator.endSession(
