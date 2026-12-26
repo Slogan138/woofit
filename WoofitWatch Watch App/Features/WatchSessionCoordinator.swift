@@ -56,7 +56,7 @@ final class WatchSessionCoordinator {
         }
     }
 
-    /// 시스템 X와 명시적 완료·원격 종료가 같은 정리 경로를 거친다(F-14).
+    /// 중단 확인과 명시적 완료·원격 종료가 같은 정리 경로를 거친다(F-14).
     func endSession(
         in context: ModelContext,
         syncService: WatchSyncService?,

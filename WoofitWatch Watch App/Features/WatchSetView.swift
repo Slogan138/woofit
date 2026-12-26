@@ -17,6 +17,7 @@ struct WatchSetView: View {
     @Environment(\.watchSyncService) private var syncService
     @Environment(\.workoutSessionController) private var workoutSessionController
     @State private var selectedPage = SessionPage.workout
+    @State private var workoutScroll = ScrollPosition(edge: .top)
     @State private var isChoosingExercise = false
     @State private var pendingFailureSet: SessionSet?
     @State private var isConfirmingAbandon = false
@@ -50,11 +51,14 @@ struct WatchSetView: View {
                         .accessibilityHidden(selectedPage != .workout)
                         .tag(SessionPage.workout)
 
-                    WatchMediaView()
-                        .disabled(selectedPage != .media)
-                        .allowsHitTesting(selectedPage == .media)
-                        .accessibilityHidden(selectedPage != .media)
-                        .tag(SessionPage.media)
+                    NavigationStack {
+                        WatchMediaView()
+                            .toolbar { closeButton }
+                    }
+                    .disabled(selectedPage != .media)
+                    .allowsHitTesting(selectedPage == .media)
+                    .accessibilityHidden(selectedPage != .media)
+                    .tag(SessionPage.media)
                 }
                 // 시스템 플레이어는 화면 전체가 필요하다. 페이지 점도 별도 공간을 차지하지 않게 한다(F-20).
                 .tabViewStyle(.page(indexDisplayMode: .never))
@@ -100,16 +104,18 @@ struct WatchSetView: View {
             }
         }
         .confirmationDialog(
-            "세션을 중단할까요?",
+            "운동을 중단할까요?",
             isPresented: $isConfirmingAbandon,
             titleVisibility: .visible
         ) {
-            Button("중단", role: .destructive) {
-                runner.abandon()
-                finishSession()
+            // watchOS는 cancel 역할을 상단 X로 대체하므로 계속하기를 명시적으로 표시한다.
+            Button("운동 계속하기") { isConfirmingAbandon = false }
+            Button("운동 중단하기", role: .destructive) {
+                // 코디네이터가 저장·동기화·HealthKit 종료를 한 번에 처리한다(F-14).
                 onEnd()
             }
-            Button("계속하기", role: .cancel) {}
+        } message: {
+            Text("지금까지의 기록은 저장됩니다.")
         }
         // 기록마다 즉시 큐에 넣는다 — 전송을 기다리게 하면 F-3 100ms 수용 기준이 깨진다(F-8).
         .onChange(of: runner.lastRecordedSet) { _, set in
@@ -126,8 +132,9 @@ struct WatchSetView: View {
         // 마지막 세트를 기록하면 SessionRunner 가 세션을 자동으로 완료 처리한다(F-4).
         .onChange(of: runner.phase) { _, phase in
             guard case .finished = phase else { return }
+            isConfirmingAbandon = false
             selectedPage = .workout
-            finishSession()
+            if runner.session.state == .completed { finishSession() }
         }
     }
 
@@ -143,10 +150,15 @@ struct WatchSetView: View {
                 .navigationTitle(runner.session.routineName)
                 .navigationBarBackButtonHidden()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("중단", role: .destructive) { isConfirmingAbandon = true }
-                    }
+                    if runner.phase != .finished { closeButton }
                 }
+        }
+    }
+
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button("운동 중단", systemImage: "xmark") { isConfirmingAbandon = true }
+                .labelStyle(.iconOnly)
         }
     }
 
@@ -179,8 +191,7 @@ struct WatchSetView: View {
     }
 
     /// 세션 종료 스냅샷을 보내 세트별 전송 유실을 복구하고, 워치 저장소를 정리한다(F-8).
-    /// 완료(`finished` phase)·중단(`abandon`) 두 경로 모두 여기를 거치므로, 운동 세션
-    /// 종료(`workoutSessionController.end()`)도 이 한 곳에서만 부르면 빠뜨릴 일이 없다(계획 17).
+    /// 자동 완료는 결과 화면을 닫기 전에 전송한다. 중단 확정은 코디네이터가 담당한다(F-14).
     private func finishSession() {
         // 완료 경로에서는 `onChange(of: phase)` 와 「완료」 버튼이 둘 다 여기를 거친다.
         // 막지 않으면 세션마다 스냅샷이 두 번 전송된다 — `transferUserInfo` 는 큐에 쌓여
@@ -219,7 +230,7 @@ struct WatchSetView: View {
     @ViewBuilder
     private func recordingContent(for exercise: SessionExercise) -> some View {
         ScrollView {
-            VStack(spacing: 8) {
+            VStack(spacing: 5) {
                 if let set = runner.focusedSet {
                     Button {
                         isChoosingExercise = true
@@ -227,7 +238,8 @@ struct WatchSetView: View {
                         HStack(spacing: 5) {
                             Text(exercise.name)
                                 .font(Typography.itemName)
-                                .multilineTextAlignment(.center)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.caption.bold())
                                 .foregroundStyle(Color.accentColor)
@@ -240,11 +252,7 @@ struct WatchSetView: View {
 
                     SetProgressPips(sets: exercise.sortedSets, focusedSetID: set.id)
 
-                    targetReadout(for: set)
-
-                    if let record = runner.focusedLastRecord {
-                        lastRecordLine(record, targetWeight: set.targetWeight)
-                    }
+                    setReadout(for: set)
 
                     HStack(spacing: 6) {
                         Button("실패") { pendingFailureSet = set }
@@ -255,20 +263,14 @@ struct WatchSetView: View {
                             // 바를 잡은 손·땀 손이 이 앱의 실제 사용 맥락이라 더블 탭으로도
                             // 기록되게 한다. 애플이 정한 표준 제스처다(원칙 1).
                             // 화면 밖 컨트롤도 단축키 후보가 되므로 선택 페이지로 제한한다(F-20).
-                            .handGestureShortcut(.primaryAction, isEnabled: selectedPage == .workout && !isChoosingExercise)
+                            .handGestureShortcut(.primaryAction, isEnabled: selectedPage == .workout && !isChoosingExercise && !isConfirmingAbandon)
                     }
                     // 땀 손으로 가장 자주 누르는 버튼이라 최소 터치 영역을 키운다(디자인 토큰 계획 ⑤).
                     .controlSize(.large)
 
-                    // 휴식 표시가 버튼 아래인 것은, 위에 두면 나타나고 사라질 때마다
-                    // 성공·실패 버튼이 손가락 밑에서 움직이기 때문이다.
-                    if let resting = runner.restingSet, let startedAt = resting.restStartedAt {
-                        WatchRestView(startedAt: startedAt)
-                    }
-
                     SessionNudgeView(
                         idleSince: idleSince,
-                    thresholds: nudgeThresholds,
+                        thresholds: nudgeThresholds,
                         onKeepGoing: { keptGoingAt = Date() },
                         onEnd: { isConfirmingAbandon = true }
                     )
@@ -297,11 +299,45 @@ struct WatchSetView: View {
                 runner.toggleRest()
             }
         }
+        .scrollPosition($workoutScroll)
+        .onChange(of: runner.restingSet?.restStartedAt) { _, startedAt in
+            if startedAt != nil { workoutScroll.scrollTo(edge: .top) }
+        }
     }
 
     /// 안내 판정의 기준 시각. 「계속」을 눌렀으면 그 시각부터 다시 센다(계획 21).
     private var idleSince: Date {
         max(runner.session.lastActivityAt, keptGoingAt ?? .distantPast)
+    }
+
+    /// 휴식 전후 기록 버튼이 움직이지 않도록 두 표시가 같은 공간을 차지한다(F-5).
+    private func setReadout(for set: SessionSet) -> some View {
+        let startedAt = runner.restingSet?.restStartedAt
+        return VStack(spacing: 2) {
+            Group {
+                if let startedAt {
+                    WatchRestView(startedAt: startedAt)
+                } else {
+                    targetReadout(for: set)
+                }
+            }
+            .frame(height: metricSize * 1.25)
+
+            ZStack {
+                Text("다음 \(WeightFormatter.target(weight: set.targetWeight, reps: set.targetReps))")
+                    .font(Typography.secondary.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .opacity(startedAt == nil ? 0 : 1)
+                    .accessibilityHidden(startedAt == nil)
+                if let record = runner.focusedLastRecord {
+                    lastRecordLine(record, targetWeight: set.targetWeight)
+                        .opacity(startedAt == nil ? 1 : 0)
+                        .accessibilityHidden(startedAt != nil)
+                }
+            }
+        }
     }
 
     /// 이 화면의 주인공. 목표 무게를 가장 크게 두고 횟수는 그 절반으로 딸려 붙인다 —

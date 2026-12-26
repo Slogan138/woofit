@@ -25,19 +25,23 @@ struct WatchMediaView: View {
     }
 }
 
-#Preview("세션 전체 화면 안의 미디어 페이지") {
-    @Previewable @State var isPresented = true
+#Preview("운동 세션의 미디어 페이지") {
     @Previewable @State var selectedPage = 1
 
-    Text("세션")
-        .fullScreenCover(isPresented: $isPresented) {
-            TabView(selection: $selectedPage) {
-                NavigationStack { Text("운동") }
-                    .tag(0)
-                WatchMediaView()
-                    .tag(1)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
+    TabView(selection: $selectedPage) {
+        NavigationStack { Text("운동") }
+            .tag(0)
+        NavigationStack {
+            WatchMediaView()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("운동 중단", systemImage: "xmark") {}
+                            .labelStyle(.iconOnly)
+                    }
+                }
         }
+        .tag(1)
+    }
+    .tabViewStyle(.page(indexDisplayMode: .never))
+    .ignoresSafeArea()
 }
